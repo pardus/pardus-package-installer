@@ -28,23 +28,23 @@ def main():
         return True
 
     def install(debianpackage):
-        subprocess.call(["apt", "install", debianpackage, "-yq", "-o", "APT::Status-Fd=2",
+        return subprocess.call(["apt", "install", debianpackage, "-yq", "-o", "APT::Status-Fd=2",
                          "-o", "Dpkg::Options::=--force-confnew"],
                         env={**os.environ, 'DEBIAN_FRONTEND': 'noninteractive'})
 
     def reinstall(debianpackage):
-        subprocess.call(
+        return subprocess.call(
             ["apt", "install", "--reinstall", "--allow-downgrades", debianpackage, "-yq", "-o", "APT::Status-Fd=2",
              "-o", "Dpkg::Options::=--force-confnew"],
             env={**os.environ, 'DEBIAN_FRONTEND': 'noninteractive'})
 
     def remove(packagename):
-        subprocess.call(["apt", "remove", "--purge", packagename, "-yq", "-o", "APT::Status-Fd=2",
+        return subprocess.call(["apt", "remove", "--purge", packagename, "-yq", "-o", "APT::Status-Fd=2",
                          "-o", "Dpkg::Options::=--force-confnew"],
                         env={**os.environ, 'DEBIAN_FRONTEND': 'noninteractive'})
 
     def downgrade(packagename):
-        subprocess.call(["apt", "install", "--allow-downgrades", packagename, "-yq", "-o", "APT::Status-Fd=2",
+        return subprocess.call(["apt", "install", "--allow-downgrades", packagename, "-yq", "-o", "APT::Status-Fd=2",
                          "-o", "Dpkg::Options::=--force-confnew"],
                         env={**os.environ, 'DEBIAN_FRONTEND': 'noninteractive'})
 
@@ -90,13 +90,15 @@ def main():
             sys.exit(3)
 
     if action == "install":
-        install(debianpackage)
+        result = install(debianpackage)
     elif action == "remove":
-        remove(sys.argv[2])
+        result = remove(sys.argv[2])
     elif action == "reinstall":
-        reinstall(debianpackage)
+        result = reinstall(debianpackage)
     elif action == "downgrade":
-        downgrade(debianpackage)
+        result = downgrade(debianpackage)
+
+    sys.exit(result)
 
 
 if __name__ == "__main__":
