@@ -18,6 +18,24 @@ def main():
         except OSError:
             return False
 
+    def control_lists_lock():
+        try:
+            apt_pkg.init_config()
+            lists_dir = apt_pkg.config.find_dir("Dir::State::lists")
+            if not lists_dir or not os.path.isdir(lists_dir):
+                return True
+            lock_fd = apt_pkg.get_lock(os.path.join(lists_dir, "lock"), False)
+            if lock_fd < 0:
+                return False
+            os.close(lock_fd)
+            return True
+        except (apt_pkg.Error, SystemError, OSError):
+            return False
+
+    def update():
+        return subprocess.call(["apt-get", "update"],
+                               env={**os.environ, 'DEBIAN_FRONTEND': 'noninteractive'})
+
     def control_lock():
         apt_pkg.init_system()
         try:
@@ -76,6 +94,11 @@ def main():
             print("invalid arguments")
             sys.exit(2)
 
+    elif action == "update":
+        if len(sys.argv) != 2:
+            print("invalid arguments")
+            sys.exit(2)
+
     else:
         print("invalid action")
         sys.exit(2)
@@ -83,6 +106,12 @@ def main():
     if not control_lock():
         print("lock error")
         sys.exit(1)
+
+    if action == "update":
+        if not control_lists_lock():
+            print("lock error")
+            sys.exit(1)
+        sys.exit(update())
 
     if action in ("install", "reinstall", "downgrade"):
         if not check_package_size(debianpackage, expected_size):
