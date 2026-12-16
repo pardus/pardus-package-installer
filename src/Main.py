@@ -29,18 +29,25 @@ class Application(Gtk.Application):
         self.window = MainWindow(self, self.emptyfile)
 
     def do_open(self, files, filecount, hint):
-        if filecount == 1:
-            file = files[0]
-            if os.path.exists(file.get_path()):
-                fileFormat = file.get_basename().split(".")[-1]
-                if fileFormat == "deb":
-                    self.window = MainWindow(self, file)
-                else:
-                    print("Only .deb files.")
-            else:
-                print("File not exists : " + file.get_path())
-        else:
+        if filecount != 1:
             print("Only one file.")
+            return
+
+        file = files[0]
+        path = file.get_path()
+        if not path:
+            print("Only local files are supported : " + file.get_uri())
+            return
+
+        if not os.path.isfile(path):
+            safe_path = path.encode("utf-8", "backslashreplace").decode("utf-8")
+            print("File not exists : " + safe_path)
+            return
+
+        if os.path.basename(path).lower().endswith(".deb"):
+            self.window = MainWindow(self, file)
+        else:
+            print("Only .deb files.")
 
 
 app = Application()
