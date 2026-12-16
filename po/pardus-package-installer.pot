@@ -245,3 +245,19 @@ msgstr ""
 #: src/MainWindow.py:951
 msgid "Invalid operation arguments."
 msgstr ""
+
+#: src/MainWindow.py:105
+msgid "Update Package Lists"
+msgstr ""
+
+#: src/MainWindow.py:373
+msgid "Package lists are not up to date. Update package lists to resolve dependencies."
+msgstr ""
+
+#: src/MainWindow.py:801
+msgid "Updating package lists..."
+msgstr ""
+
+#: src/MainWindow.py:823 src/MainWindow.py:878 src/MainWindow.py:1092
+msgid "Failed to update package lists."
+msgstr ""

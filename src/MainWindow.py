@@ -10,6 +10,7 @@ import re
 import sys
 
 import apt
+import apt_pkg
 import gi
 
 gi.require_version('Gtk', '3.0')
@@ -40,9 +41,11 @@ class MainWindow(object):
         self.file = file
         self.notificationstate = True
         self.isinstalling = False
+        self.isupdating = False
         self.isbroken = False
         self.debianpackage_errormsg = ""
         self.pid = None
+        self.pulse_source = None
 
         self.package_size = None
         self.package_monitor = None
@@ -98,6 +101,16 @@ class MainWindow(object):
         self.errorlabel.set_visible(False)
         self.BrokenBox.set_visible(False)
         self.outputSW.set_visible(False)
+
+        self.update_lists_button = Gtk.Button.new_with_label(_("Update Package Lists"))
+        self.update_lists_button.set_halign(Gtk.Align.CENTER)
+        self.update_lists_button.get_style_context().add_class("suggested-action")
+        self.update_lists_button.connect("clicked", self.on_update_lists_clicked)
+        error_parent = self.errorlabel.get_parent()
+        if error_parent is not None:
+            error_parent.pack_start(self.update_lists_button, False, False, 0)
+            error_parent.reorder_child(self.update_lists_button, 3)
+        self.update_lists_button.set_visible(False)
 
         if self.file:
             self.debianpackage = os.path.abspath(sys.argv[1])
@@ -208,6 +221,7 @@ class MainWindow(object):
         self.show_package_changed()
 
     def show_package_changed(self):
+        self.update_lists_button.set_visible(False)
         self.errorlabel.set_visible(True)
         self.errorlabel.set_markup("<b><span color='red'>{}</span></b>".format(
                 GLib.markup_escape_text(_("The deb package file has been changed. Please open it again."), -1))
@@ -238,6 +252,7 @@ class MainWindow(object):
         self.progstack.set_visible(False)
         self.doneinfolabel.set_text("")
         self.errorlabel.set_visible(False)
+        self.update_lists_button.set_visible(False)
 
         self.pacname.set_markup(
             "<span size='x-large'><b>{}</b></span>".format(
@@ -312,17 +327,62 @@ class MainWindow(object):
 
         self.window.set_focus(None)
 
+    def has_apt_package_lists(self):
+        try:
+            lists_dir = apt_pkg.config.find_dir("Dir::State::lists")
+            if not lists_dir:
+                apt_pkg.init_config()
+                lists_dir = apt_pkg.config.find_dir("Dir::State::lists")
+            if not lists_dir or not os.path.isdir(lists_dir):
+                return False
+            for name in os.listdir(lists_dir):
+                if re.search(r"_Packages(\.[a-z0-9]+)?$", name) and os.path.isfile(os.path.join(lists_dir, name)):
+                    return True
+            return False
+        except OSError:
+            return True
+
+    def _can_resolve_by_updating_lists(self, status):
+        if status == 1 or self.package_changed:
+            return False
+        arch = getattr(self, "packagearchitecture", "")
+        if arch in ("", "-"):
+            return False
+        if arch != "all":
+            try:
+                if not apt_pkg.config.find("APT::Architecture"):
+                    apt_pkg.init_config()
+                if arch not in apt_pkg.get_architectures():
+                    return False
+            except (apt_pkg.Error, SystemError, OSError):
+                pass
+        return not self.has_apt_package_lists()
+
     def package_main(self, actioned, status, packagefailure):
         has_error = packagefailure and "A later version is already installed" not in packagefailure
+        empty_lists = bool(has_error and self._can_resolve_by_updating_lists(status))
 
         if has_error:
             self.errorlabel.set_visible(True)
-            self.errorlabel.set_markup(
-                "<b><span color='red'>{}</span></b>\n{}".format(
-                    _("Error !"),
-                    GLib.markup_escape_text(packagefailure, -1)
+            if empty_lists:
+                self.errorlabel.set_markup(
+                    "<b><span color='red'>{}</span></b>\n{}\n{}".format(
+                        _("Error !"),
+                        GLib.markup_escape_text(packagefailure.strip(), -1),
+                        GLib.markup_escape_text(
+                            _("Package lists are not up to date. Update package lists to resolve dependencies."), -1
+                        ),
+                    )
                 )
-            )
+            else:
+                self.errorlabel.set_markup(
+                    "<b><span color='red'>{}</span></b>\n{}".format(
+                        _("Error !"),
+                        GLib.markup_escape_text(packagefailure, -1)
+                    )
+                )
+
+        self.update_lists_button.set_visible(empty_lists)
 
         # VERSION_NONE = 0
         # VERSION_OUTDATED = 1
@@ -347,7 +407,7 @@ class MainWindow(object):
             self.show_package_changed()
 
     def on_mainwindow_drag_data_received(self, treeview, context, posx, posy, selection, info, timestamp):
-        if self.pid:
+        if self.pid or self.isupdating:
             print("There is a process currently running.")
             return
         for uri in selection.get_uris():
@@ -463,8 +523,9 @@ class MainWindow(object):
 
     def start(self, debpackage):
 
-        self.errorlabel.set_visible(False)
-        self.errorlabel.set_text("")
+        if threading.current_thread() is threading.main_thread():
+            self.errorlabel.set_visible(False)
+            self.errorlabel.set_text("")
 
         if self.update_cache():
 
@@ -724,6 +785,104 @@ class MainWindow(object):
         self.outputSW.set_visible(True)
         self.remove_package()
 
+    def on_update_lists_clicked(self, button):
+        if self.pid or self.isupdating:
+            return
+        self.isupdating = True
+        self.closestatus = True
+        self._reset_update_error_flags()
+        self.button1.set_sensitive(False)
+        self.button2.set_sensitive(False)
+        self.openbutton.set_sensitive(False)
+        self.update_lists_button.set_sensitive(False)
+        self.progstack.set_visible(True)
+        self.progstack.set_visible_child_name("progress")
+        self.progressbar.set_show_text(True)
+        self.progressbar.set_text(_("Updating package lists..."))
+        self.progressbar.set_fraction(0)
+        self.outputSW.set_visible(True)
+        start, end = self.textview.get_buffer().get_bounds()
+        self.textview.get_buffer().delete(start, end)
+        self.pulse_source = GLib.timeout_add(150, self._pulse_progress)
+        self.command = ["/usr/bin/pkexec", os.path.dirname(os.path.abspath(__file__)) + "/Actions.py", "update"]
+        try:
+            self.pid = self.start_process(self.command)
+        except GLib.Error as e:
+            print("Failed to start package list update: {}".format(e))
+            self.isupdating = False
+            self.closestatus = False
+            if self.pulse_source is not None:
+                GLib.source_remove(self.pulse_source)
+                self.pulse_source = None
+            self.openbutton.set_sensitive(True)
+            self.update_lists_button.set_sensitive(True)
+            self.progressbar.set_show_text(False)
+            self.progressbar.set_fraction(0)
+            self.doneinfolabel.set_markup(
+                "<b><span color='red'>{}</span></b>".format(
+                    GLib.markup_escape_text(_("Failed to update package lists."), -1)
+                )
+            )
+            self.progstack.set_visible_child_name("doneinfo")
+
+    def _pulse_progress(self):
+        if not self.isupdating:
+            self.pulse_source = None
+            return False
+        self.progressbar.pulse()
+        return True
+
+    def _reset_update_error_flags(self):
+        self.error = False
+        self.dpkglockerror = False
+        self.dpkgconferror = False
+        return False
+
+    def _reload_after_update_worker(self, partial_failure=False):
+        if not self.debianpackage:
+            result = {"state": "empty"}
+        else:
+            debianpackage_status = self.start(self.debianpackage)
+            if debianpackage_status is None:
+                result = {"state": "broken", "error": self.debianpackage_errormsg}
+            elif debianpackage_status:
+                result = {
+                    "state": "ok",
+                    "firststatus": self.firststatus,
+                    "packagefailure": self.packagefailure,
+                }
+            else:
+                result = {"state": "invalid"}
+        GLib.idle_add(self._on_update_reload_finished, result, partial_failure)
+
+    def _on_update_reload_finished(self, result, partial_failure=False):
+        self.isupdating = False
+        self._reset_update_error_flags()
+        if not self.window.get_visible():
+            return False
+        self.openbutton.set_sensitive(True)
+        self.update_lists_button.set_sensitive(True)
+        resolved = result.get("state") == "ok" and self.installable and not self.package_changed
+        if not partial_failure or resolved:
+            start, end = self.textview.get_buffer().get_bounds()
+            self.textview.get_buffer().delete(start, end)
+            self.outputSW.set_visible(False)
+            self.initialize_ui(result)
+        else:
+            self.initialize_ui(result)
+            if result.get("state") == "ok" and not self.package_changed:
+                self.update_lists_button.set_visible(True)
+            self.outputSW.set_visible(True)
+            self.doneinfolabel.set_markup(
+                "<b><span color='red'>{}</span></b>".format(
+                    GLib.markup_escape_text(_("Failed to update package lists."), -1)
+                )
+            )
+            self.progstack.set_visible(True)
+            self.progstack.set_visible_child_name("doneinfo")
+            self.textview.scroll_to_iter(self.textview.get_buffer().get_end_iter(), 0.0, False, 0.0, 0.0)
+        return False
+
     def on_donebutton_clicked(self, button):
         self.window.get_application().quit()
 
@@ -768,7 +927,7 @@ class MainWindow(object):
 
     def from_file(self, path):
 
-        if not path:
+        if not path or self.isupdating:
             return
 
         if not path.lower().endswith(".deb"):
@@ -778,6 +937,7 @@ class MainWindow(object):
         self.openbutton.set_visible(True)
 
         # clear output textbuffer
+        self.update_lists_button.set_visible(False)
         self.outputSW.set_visible(False)
         start, end = self.textview.get_buffer().get_bounds()
         self.textview.get_buffer().delete(start, end)
@@ -887,6 +1047,54 @@ class MainWindow(object):
         print(f"Done. exit code: {retval}")
         self.pid = None
         self.closestatus = False
+        if self.isupdating:
+            if self.pulse_source is not None:
+                GLib.source_remove(self.pulse_source)
+                self.pulse_source = None
+            self.progressbar.set_show_text(False)
+            self.progressbar.set_fraction(0)
+            self._reset_update_error_flags()
+            buf = self.textview.get_buffer()
+            out_text = buf.get_text(*buf.get_bounds(), False)
+            exit_code = os.WEXITSTATUS(retval) if os.WIFEXITED(retval) else -1
+            is_lock_err = exit_code == 1 or "/lists/lock" in out_text or "/dpkg/lock" in out_text
+            can_partial_reload = (
+                not is_lock_err
+                and exit_code not in (2, 126, 127)
+                and self.has_apt_package_lists()
+            )
+            if self.debianpackage and (retval == 0 or can_partial_reload):
+                partial_failure = retval != 0
+                if not partial_failure:
+                    self.outputSW.set_visible(False)
+                self.progstack.set_visible(False)
+                self.errorlabel.set_visible(False)
+                self.errorlabel.set_text("")
+                self.update_lists_button.set_visible(False)
+                self.mainstack.set_visible_child_name("splash")
+                threading.Thread(
+                    target=self._reload_after_update_worker, args=(partial_failure,), daemon=True
+                ).start()
+                return
+            self.isupdating = False
+            self.openbutton.set_sensitive(True)
+            self.update_lists_button.set_sensitive(True)
+            GLib.idle_add(self._reset_update_error_flags, priority=GLib.PRIORITY_LOW)
+            if is_lock_err:
+                errormessage = _("Only one software management tool is allowed to run at the same time.\n"
+                                 "Please close the other application\ne.g. 'Update Manager', 'aptitude' or 'Synaptic' first.")
+            elif exit_code == 2:
+                errormessage = _("Invalid operation arguments.")
+            elif exit_code == 126:
+                errormessage = "<b>{}</b>".format(_("Not Completed !"))
+            else:
+                errormessage = "<b><span color='red'>{}</span></b>".format(
+                    GLib.markup_escape_text(_("Failed to update package lists."), -1)
+                )
+            self.doneinfolabel.set_markup(errormessage)
+            self.progstack.set_visible_child_name("doneinfo")
+            self.textview.scroll_to_iter(self.textview.get_buffer().get_end_iter(), 0.0, False, 0.0, 0.0)
+            return
         if self.error is False:
             if retval == 0:
                 self.notificationstate = True
