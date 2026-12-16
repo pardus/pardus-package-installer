@@ -7,7 +7,6 @@ Created on Fri Jan 24 14:58:17 2020
 """
 import os
 import re
-import sys
 
 import apt
 import gi
@@ -100,8 +99,12 @@ class MainWindow(object):
         self.outputSW.set_visible(False)
 
         if self.file:
-            self.debianpackage = os.path.abspath(sys.argv[1])
-            self.watch_package_file(self.debianpackage)
+            path = self.file.get_path()
+            if path:
+                self.debianpackage = os.path.abspath(path)
+                self.watch_package_file(self.debianpackage)
+            else:
+                self.file = None
 
         threading.Thread(target=self.worker, daemon=True).start()
 
@@ -356,8 +359,11 @@ class MainWindow(object):
             self.from_file(path)
 
     def initialize(self):
+        path = self.file.get_path() if self.file else None
+        if not path:
+            self.file = None
         if self.file:
-            self.debianpackage = os.path.abspath(sys.argv[1])
+            self.debianpackage = os.path.abspath(path)
             debianpackage_status = self.start(self.debianpackage)
             if debianpackage_status is not None:
                 if debianpackage_status:
