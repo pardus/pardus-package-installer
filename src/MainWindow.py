@@ -8,6 +8,7 @@ Created on Fri Jan 24 14:58:17 2020
 import os
 import re
 import sys
+from urllib.parse import urlsplit
 
 import apt
 import gi
@@ -831,6 +832,43 @@ class MainWindow(object):
         self.stop_package_monitor()
         return False
 
+    def is_download_error_line(self, line):
+        # Match localized error prefixes such as "Error:" or "Hata:".
+        error_line_re = re.compile(r"^[A-Za-zÇĞİÖŞÜçğıöşü]+:")
+        # Extract URI-like tokens from the line.
+        url_re = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s'\"<>]+")
+        # Supported remote APT transports, including optional apt-transport-* packages.
+        remote_schemes = (
+            "http", "https", "ftp",
+            "mirror", "mirror+http", "mirror+https",
+            "tor", "tor+http", "tor+https",
+            "tor+mirror+http", "tor+mirror+https",
+            "s3",
+        )
+
+        stripped = line.strip()
+        if not error_line_re.match(stripped):
+            return False
+
+        # pmerror is a local dpkg error reported through APT::Status-Fd.
+        if stripped.startswith("pmerror:"):
+            return False
+
+        # Parse each URL token and skip malformed values.
+        for raw_url in url_re.findall(stripped):
+            # Remove trailing punctuation captured with the URL.
+            url = raw_url.rstrip(".,;:)]}")
+            try:
+                parsed = urlsplit(url)
+            except ValueError:
+                continue
+
+            # A failed download of a remote .deb file is a connection error.
+            if parsed.scheme.lower() in remote_schemes and parsed.path.lower().endswith(".deb"):
+                return True
+
+        return False
+
     def start_process(self, params):
         pid, stdin, stdout, stderr = GLib.spawn_async(params, flags=GLib.SpawnFlags.DO_NOT_REAP_CHILD,
                                                       standard_output=True, standard_error=True)
@@ -866,7 +904,7 @@ class MainWindow(object):
                 self.progressbar.set_text("{} {} %".format(self.packageaction, percent))
                 self.progressbar.set_text("{} {} %".format(self.packageaction, percent))
                 self.progressbar.set_fraction(int(percent) / 100)
-            elif re.match(r"^[A-Za-zÇĞİÖŞÜçğıöşü]+:", line.strip()) and ".deb" in line:
+            elif self.is_download_error_line(line):
                 print("connection error")
                 self.error = True
             elif re.match(r"^[A-Za-zÇĞİÖŞÜçğıöşü]+:", line.strip()) and "dpkg --configure -a" in line:
