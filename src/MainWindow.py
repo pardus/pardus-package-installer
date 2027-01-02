@@ -11,6 +11,7 @@ import sys
 from urllib.parse import urlsplit
 
 import apt
+import apt_pkg
 import gi
 
 gi.require_version('Gtk', '3.0')
@@ -571,6 +572,11 @@ class MainWindow(object):
                 print("{}".format(e))
                 self.packagefailure = ""
 
+            if not self.installable and self.can_resolve_by_updating_lists():
+                self.packagefailure = _(
+                    "Package lists are not available. Run 'apt update' and try again."
+                )
+
             return True
 
         return False
@@ -586,6 +592,65 @@ class MainWindow(object):
             return False
         self.isbroken = False
         return True
+
+    def has_apt_lists(self):
+        lists_dir = apt_pkg.config.find_dir("Dir::State::lists")
+        try:
+            for name in os.listdir(lists_dir):
+                path = os.path.join(lists_dir, name)
+                if ("_Packages" in name and os.path.isfile(path)
+                        and os.path.getsize(path) > 0):
+                    return True
+        except OSError:
+            pass
+        return False
+
+    def _dependency_satisfied(self, name, version, relation):
+        if name not in self.cache:
+            if self.cache.is_virtual_package(name):
+                return any(pkg.installed is not None
+                           for pkg in self.cache.get_providing_packages(name))
+            return False
+
+        pkg = self.cache[name]
+        if pkg.installed is not None and apt_pkg.check_dep(
+                pkg.installed.version, relation, version):
+            return True
+
+        if not relation:
+            try:
+                providers = self.cache.get_providing_packages(name, include_nonvirtual=True)
+            except TypeError:
+                providers = self.cache.get_providing_packages(name)
+            if any(provider.installed is not None for provider in providers):
+                return True
+        return False
+
+    def has_unsatisfied_dependencies(self):
+        try:
+            for or_group in self.package.depends:
+                if not any(self._dependency_satisfied(name, version, relation)
+                           for name, version, relation in or_group):
+                    return True
+        except (apt_pkg.Error, SystemError, OSError, AttributeError):
+            return False
+        return False
+
+    def can_resolve_by_updating_lists(self):
+        if self.firststatus == 1 or self.package_changed:
+            return False
+        if self.packagearchitecture in ("", "-"):
+            return False
+        if self.packagearchitecture != "all":
+            try:
+                if not apt_pkg.config.find("APT::Architecture"):
+                    apt_pkg.init_config()
+                if self.packagearchitecture not in apt_pkg.get_architectures():
+                    return False
+            except (apt_pkg.Error, SystemError, OSError):
+                return False
+        return (not self.has_apt_lists()
+                and self.has_unsatisfied_dependencies())
 
     def compare_version(self):
         # VERSION_NEWER = 3
@@ -951,7 +1016,7 @@ class MainWindow(object):
                     self.progressbar.set_fraction(1)
                 self.progstack.set_visible_child_name("done")
             else:
-                errormessage = "<b>{}</b>".format(_("Not Completed !"))
+                errormessage = "<b><span color='red'>{}</span></b>".format(_("Not Completed !"))
                 if error_detail:
                     errormessage += "\n" + error_detail
                 self.progstack.set_visible_child_name("doneinfo")

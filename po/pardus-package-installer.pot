@@ -245,3 +245,7 @@ msgstr ""
 #: src/MainWindow.py:951
 msgid "Invalid operation arguments."
 msgstr ""
+
+#: src/MainWindow.py:576
+msgid "Package lists are not available. Run 'apt update' and try again."
+msgstr ""

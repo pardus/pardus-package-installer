@@ -255,6 +255,10 @@ msgstr ""
 msgid "Invalid operation arguments."
 msgstr "Geçersiz işlem argümanları."
 
+#: src/MainWindow.py:576
+msgid "Package lists are not available. Run 'apt update' and try again."
+msgstr "Paket listeleri mevcut değil. 'apt update' komutunu çalıştırıp tekrar deneyin."
+
 #~ msgid "© 2021 Pardus"
 #~ msgstr "© 2021 Pardus"
 
