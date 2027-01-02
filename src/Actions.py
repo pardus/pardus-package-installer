@@ -18,8 +18,21 @@ def main():
         except OSError:
             return False
 
+    def dpkg_journal_dirty():
+        try:
+            status_file = apt_pkg.config.find_file("Dir::State::status")
+            updates_dir = os.path.join(os.path.dirname(status_file), "updates")
+            for name in os.listdir(updates_dir):
+                if name and name[0] in "0123456789":
+                    return True
+        except OSError:
+            pass
+        return False
+
     def control_lock():
         apt_pkg.init_system()
+        if dpkg_journal_dirty():
+            return True
         try:
             apt_pkg.pkgsystem_lock()
         except SystemError:
