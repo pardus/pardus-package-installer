@@ -44,6 +44,7 @@ class MainWindow(object):
         self.isbroken = False
         self.debianpackage_errormsg = ""
         self.pid = None
+        self.process_errors = []
 
         self.package_size = None
         self.package_monitor = None
@@ -870,6 +871,7 @@ class MainWindow(object):
         return False
 
     def start_process(self, params):
+        self.process_errors = []
         pid, stdin, stdout, stderr = GLib.spawn_async(params, flags=GLib.SpawnFlags.DO_NOT_REAP_CHILD,
                                                       standard_output=True, standard_error=True)
         GLib.io_add_watch(GLib.IOChannel(stdout), GLib.IO_IN | GLib.IO_HUP, self.on_process_stdout)
@@ -916,15 +918,31 @@ class MainWindow(object):
                 self.error = True
                 self.dpkglockerror = True
 
+            stripped = line.strip()
+            if (re.match(r"^[A-Za-zÇĞİÖŞÜçğıöşü]+:", stripped)
+                    and "dlstatus" not in line and "pmstatus" not in line
+                    and not stripped.startswith(("WARNING:", "Notice:"))):
+                if stripped not in self.process_errors:
+                    self.process_errors.append(stripped)
+
             self.textview.get_buffer().insert(self.textview.get_buffer().get_end_iter(), (line))
             self.textview.scroll_to_iter(self.textview.get_buffer().get_end_iter(), 0.0, False, 0.0, 0.0)
 
         return True
 
+    def _format_process_error(self):
+        if not self.process_errors:
+            return ""
+        error_text = "\n".join(self.process_errors[:2])
+        if len(error_text) > 400:
+            error_text = error_text[:397] + "..."
+        return GLib.markup_escape_text(error_text, -1)
+
     def on_process_exit(self, pid, retval):
         print(f"Done. exit code: {retval}")
         self.pid = None
         self.closestatus = False
+        error_detail = self._format_process_error()
         if self.error is False:
             if retval == 0:
                 self.notificationstate = True
@@ -933,8 +951,11 @@ class MainWindow(object):
                     self.progressbar.set_fraction(1)
                 self.progstack.set_visible_child_name("done")
             else:
+                errormessage = "<b>{}</b>".format(_("Not Completed !"))
+                if error_detail:
+                    errormessage += "\n" + error_detail
                 self.progstack.set_visible_child_name("doneinfo")
-                self.doneinfolabel.set_markup("<b>{}</b>".format(_("Not Completed !")))
+                self.doneinfolabel.set_markup(errormessage)
                 self.notificationstate = False
         else:
             errormessage = _("<b><span color='red'>Connection Error !</span></b>")
@@ -942,6 +963,8 @@ class MainWindow(object):
                 errormessage = _("<b><span color='red'>Dpkg Lock Error !</span></b>")
             elif self.dpkgconferror:
                 errormessage = _("<b><span color='red'>Dpkg Interrupt Error !</span></b>")
+            if error_detail:
+                errormessage += "\n" + error_detail
             self.doneinfolabel.set_markup(errormessage)
             self.notificationstate = False
             if self.progressbar.get_show_text():
@@ -976,7 +999,7 @@ class MainWindow(object):
                 self.progressbar.set_fraction(0)
             self.progstack.set_visible_child_name("doneinfo")
             self.notificationstate = False
-        if retval == 256:
+        if retval == 256 and not self.error:
             errormessage = _("Only one software management tool is allowed to run at the same time.\n"
                              "Please close the other application\ne.g. 'Update Manager', 'aptitude' or 'Synaptic' first.")
             self.doneinfolabel.set_markup(errormessage)
