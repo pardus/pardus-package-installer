@@ -211,6 +211,7 @@ class MainWindow(object):
         self.show_package_changed()
 
     def show_package_changed(self):
+        self._clear_error_info()
         self.errorlabel.set_visible(True)
         self.errorlabel.set_markup("<b><span color='red'>{}</span></b>".format(
                 GLib.markup_escape_text(_("The deb package file has been changed. Please open it again."), -1))
@@ -233,6 +234,20 @@ class MainWindow(object):
         self.shortdesc.set_text("")
         self.installed_version_title.set_text("")
         self.installed_version.set_text("")
+        self._clear_error_info()
+
+    def _clear_error_info(self):
+        self.error_info_button.set_visible(False)
+        self.ui_error_info_label.set_text("")
+        if self.ui_error_info_popover.get_visible():
+            self.ui_error_info_popover.popdown()
+
+    def _show_error_info(self, error_text):
+        if not error_text:
+            self._clear_error_info()
+            return
+        self.ui_error_info_label.set_text(error_text)
+        self.error_info_button.set_visible(True)
 
     def set_labels(self):
         self.depends.set_text("")
@@ -241,6 +256,7 @@ class MainWindow(object):
         self.progstack.set_visible(False)
         self.doneinfolabel.set_text("")
         self.errorlabel.set_visible(False)
+        self._clear_error_info()
 
         self.pacname.set_markup(
             "<span size='x-large'><b>{}</b></span>".format(
@@ -444,6 +460,11 @@ class MainWindow(object):
         self.progressbar = self.builder.get_object("progressbar")
         self.donebutton = self.builder.get_object("donebutton")
         self.doneinfolabel = self.builder.get_object("doneinfolabel")
+        self.error_info_button = self.builder.get_object("error_info_button")
+        self.ui_error_info_popover = self.builder.get_object("ui_error_info_popover")
+        self.ui_error_info_label = self.builder.get_object("ui_error_info_label")
+        self.ui_error_info_popover.set_relative_to(self.error_info_button)
+        self.ui_error_info_label.set_text("")
 
         self.textview = self.builder.get_object("textview")
         self.descriptionscrolledwindow = self.builder.get_object("descriptionscrolledwindow")
@@ -845,6 +866,7 @@ class MainWindow(object):
         self.openbutton.set_visible(True)
 
         # clear output textbuffer
+        self._clear_error_info()
         self.outputSW.set_visible(False)
         start, end = self.textview.get_buffer().get_bounds()
         self.textview.get_buffer().delete(start, end)
@@ -996,12 +1018,13 @@ class MainWindow(object):
         return True
 
     def _format_process_error(self):
-        if not self.process_errors:
-            return ""
-        error_text = "\n".join(self.process_errors[:2])
-        if len(error_text) > 400:
-            error_text = error_text[:397] + "..."
-        return GLib.markup_escape_text(error_text, -1)
+        return "\n\n".join(self.process_errors)
+
+    def on_error_info_button_clicked(self, button):
+        if self.ui_error_info_popover.get_visible():
+            self.ui_error_info_popover.popdown()
+        else:
+            self.ui_error_info_popover.popup()
 
     def on_process_exit(self, pid, retval):
         print(f"Done. exit code: {retval}")
@@ -1015,10 +1038,10 @@ class MainWindow(object):
                     self.progressbar.set_text("100 %")
                     self.progressbar.set_fraction(1)
                 self.progstack.set_visible_child_name("done")
+                self._clear_error_info()
             else:
                 errormessage = "<b><span color='red'>{}</span></b>".format(_("Not Completed !"))
-                if error_detail:
-                    errormessage += "\n" + error_detail
+                self._show_error_info(error_detail)
                 self.progstack.set_visible_child_name("doneinfo")
                 self.doneinfolabel.set_markup(errormessage)
                 self.notificationstate = False
@@ -1028,8 +1051,7 @@ class MainWindow(object):
                 errormessage = _("<b><span color='red'>Dpkg Lock Error !</span></b>")
             elif self.dpkgconferror:
                 errormessage = _("<b><span color='red'>Dpkg Interrupt Error !</span></b>")
-            if error_detail:
-                errormessage += "\n" + error_detail
+            self._show_error_info(error_detail)
             self.doneinfolabel.set_markup(errormessage)
             self.notificationstate = False
             if self.progressbar.get_show_text():

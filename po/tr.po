@@ -259,6 +259,10 @@ msgstr "Geçersiz işlem argümanları."
 msgid "Package lists are not available. Run 'apt update' and try again."
 msgstr "Paket listeleri mevcut değil. 'apt update' komutunu çalıştırıp tekrar deneyin."
 
+#: ui/MainWindow.glade:498
+msgid "Error Details"
+msgstr "Hata Ayrıntıları"
+
 #~ msgid "© 2021 Pardus"
 #~ msgstr "© 2021 Pardus"
 

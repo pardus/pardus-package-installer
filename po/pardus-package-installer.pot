@@ -249,3 +249,7 @@ msgstr ""
 #: src/MainWindow.py:576
 msgid "Package lists are not available. Run 'apt update' and try again."
 msgstr ""
+
+#: ui/MainWindow.glade:498
+msgid "Error Details"
+msgstr ""
