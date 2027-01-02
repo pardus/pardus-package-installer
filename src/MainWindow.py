@@ -1027,6 +1027,9 @@ class MainWindow(object):
             self.ui_error_info_popover.popup()
 
     def on_process_exit(self, pid, retval):
+        GLib.idle_add(self._finish_process, retval, priority=GLib.PRIORITY_LOW)
+
+    def _finish_process(self, retval):
         print(f"Done. exit code: {retval}")
         self.pid = None
         self.closestatus = False
@@ -1109,6 +1112,7 @@ class MainWindow(object):
         self.isinstalling = False
         self.notify()
         self.textview.scroll_to_iter(self.textview.get_buffer().get_end_iter(), 0.0, False, 0.0, 0.0)
+        return False
 
     def notify(self):
         if not self.notificationstate:
